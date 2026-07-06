@@ -1,0 +1,1564 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>リソース可視化・自動配分シミュレーター</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Tailwind Config Custom Colors -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#f0f7ff',
+              100: '#e0effe',
+              500: '#0284c7',
+              600: '#0369a1',
+              700: '#075985',
+              900: '#0c4a6e',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* スクロールバーのカスタマイズ */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans min-h-screen flex flex-col antialiased">
+
+  <!-- ヘッダー -->
+  <header class="bg-brand-900 text-white shadow-md sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div class="flex items-center space-x-3">
+        <svg class="w-8 h-8 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 002 2h2a2 2 0 002-2z"></path>
+        </svg>
+        <div>
+          <h1 class="text-xl font-bold tracking-tight">リソース可視化・自動配分シミュレーター</h1>
+          <p class="text-xs text-sky-200">社内工数過不足の把握 ＆ 案件フェーズ重なり可視化ツール</p>
+        </div>
+      </div>
+      
+      <!-- メインナビゲーションタブ -->
+      <nav class="flex space-x-1 bg-brand-950/40 p-1 rounded-lg">
+        <button onclick="switchTab('dashboard')" id="tab-dashboard" class="px-3 py-1.5 rounded-md text-sm font-medium transition-all duration-150 bg-white text-brand-900 shadow">
+          ダッシュボード
+        </button>
+        <button onclick="switchTab('projects')" id="tab-projects" class="px-3 py-1.5 rounded-md text-sm font-medium transition-all duration-150 text-white hover:bg-white/10">
+          案件登録・管理
+        </button>
+        <button onclick="switchTab('templates')" id="tab-templates" class="px-3 py-1.5 rounded-md text-sm font-medium transition-all duration-150 text-white hover:bg-white/10">
+          配分テンプレート
+        </button>
+        <button onclick="switchTab('limits')" id="tab-limits" class="px-3 py-1.5 rounded-md text-sm font-medium transition-all duration-150 text-white hover:bg-white/10">
+          上限工数設定
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="flex-grow max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full">
+    
+    <!-- 1. ダッシュボードタブ -->
+    <div id="view-dashboard" class="space-y-6">
+      
+      <!-- ガイド ＆ フィルター -->
+      <div class="bg-white rounded-xl shadow-sm p-5 border border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>
+            工数空き状況サマリー
+          </h2>
+          <p class="text-sm text-slate-500 mt-0.5">
+            赤色のセルは工数上限を上回っている（過負荷）週を示しています。外注依頼や案件開始週の調整検討に役立ててください。
+          </p>
+        </div>
+        <div class="flex items-center gap-3 w-full md:w-auto">
+          <label class="text-sm font-medium text-slate-600 shrink-0">表示期間:</label>
+          <select id="dashboard-week-range" onchange="renderDashboard()" class="bg-slate-50 border border-slate-300 rounded-lg text-sm px-3 py-2 focus:ring-2 focus:ring-brand-500 focus:outline-none w-full sm:w-48">
+            <option value="1-12">第 1 週 〜 第 12 週</option>
+            <option value="1-24" selected>第 1 週 〜 第 24 週</option>
+            <option value="1-36">第 1 週 〜 第 36 週</option>
+            <option value="1-52">第 1 週 〜 第 52 週</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 工数ヒートマップ -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+          <span class="font-bold text-slate-800">週次工数状況（配分工数 / 上限工数）</span>
+          <div class="flex items-center gap-4 text-xs">
+            <span class="flex items-center gap-1"><span class="w-3 h-3 bg-emerald-100 border border-emerald-200 rounded"></span>余裕あり (&lt;80%)</span>
+            <span class="flex items-center gap-1"><span class="w-3 h-3 bg-amber-100 border border-amber-200 rounded"></span>やや逼迫 (80%〜100%)</span>
+            <span class="flex items-center gap-1"><span class="w-3 h-3 bg-rose-100 border border-rose-300 rounded"></span>超過 (&gt;100%)</span>
+          </div>
+        </div>
+        
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse min-w-[800px]">
+            <thead>
+              <tr class="bg-slate-100 text-slate-700 text-xs uppercase font-semibold border-b border-slate-200">
+                <th class="p-3 sticky left-0 bg-slate-100 z-10 w-48 shadow-[2px_0_5px_rgba(0,0,0,0.05)]">職種 (上限)</th>
+                <!-- 動的に週数をレンダリング -->
+                <th id="heatmap-weeks-header" colspan="24" class="p-0">
+                  <div class="flex" id="header-weeks-container"></div>
+                </th>
+              </tr>
+            </thead>
+            <tbody id="heatmap-body" class="divide-y divide-slate-100 text-sm">
+              <!-- JSで動的にレンダリング -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 案件タイムライン ＆ 重なり可視化 (Gantt) -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+          <h3 class="font-bold text-slate-800 flex items-center gap-2">
+            <svg class="w-5 h-5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+            案件別制作フェーズ重なり状況（ガントチャート）
+          </h3>
+          <span class="text-xs text-slate-500">案件をクリックするとその配分詳細を確認できます</span>
+        </div>
+        
+        <div class="p-6">
+          <div id="no-projects-timeline" class="hidden text-center py-8 text-slate-400">
+            登録された案件がありません。「案件登録・管理」タブから新しい案件を追加してください。
+          </div>
+          <div class="overflow-x-auto" id="timeline-scroll-container">
+            <div class="min-w-[800px] relative" id="gantt-chart-wrapper">
+              <!-- 週のヘッダー -->
+              <div class="flex border-b border-slate-200 pb-2 mb-4" id="gantt-weeks-header">
+                <!-- JSでレンダリング -->
+              </div>
+              <!-- 各案件のバー -->
+              <div class="space-y-4" id="gantt-rows-container">
+                <!-- JSでレンダリング -->
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- 2. 案件登録・管理タブ -->
+    <div id="view-projects" class="space-y-6 hidden">
+      
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        
+        <!-- 新規案件登録フォーム -->
+        <div class="bg-white rounded-xl shadow-sm p-6 border border-slate-200 h-fit">
+          <h3 class="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
+            <svg class="w-5 h-5 text-brand-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            新規案件の登録
+          </h3>
+          <form id="project-form" onsubmit="handleProjectSubmit(event)" class="space-y-4">
+            <div>
+              <label class="block text-sm font-semibold text-slate-700 mb-1">案件名 *</label>
+              <input type="text" id="proj-name" required placeholder="例：○○コーポレートサイト制作" class="w-full bg-slate-50 border border-slate-300 rounded-lg text-sm px-3.5 py-2.5 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 focus:outline-none">
+            </div>
+            
+            <div>
+              <label class="block text-sm font-semibold text-slate-700 mb-1">サイト種別 *</label>
+              <select id="proj-type" required onchange="updateEstimatedWeeks()" class="w-full bg-slate-50 border border-slate-300 rounded-lg text-sm px-3.5 py-2.5 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 focus:outline-none">
+                <!-- JSで動的に追加 -->
+              </select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4">
+              <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-1">ページ数 *</label>
+                <input type="number" id="proj-pages" required min="1" value="20" oninput="updateEstimatedWeeks()" class="w-full bg-slate-50 border border-slate-300 rounded-lg text-sm px-3.5 py-2.5 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 focus:outline-none">
+              </div>
+              <div>
+                <label class="block text-sm font-semibold text-slate-700 mb-1">開始週 (第 N 週) *</label>
+                <input type="number" id="proj-start-week" required min="1" max="52" value="1" class="w-full bg-slate-50 border border-slate-300 rounded-lg text-sm px-3.5 py-2.5 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 focus:outline-none">
+              </div>
+            </div>
+
+            <!-- 計算結果のリアルタイム予測プレビュー -->
+            <div class="bg-brand-50/50 rounded-lg p-3.5 border border-brand-100 space-y-1 text-xs">
+              <span class="font-bold text-brand-900 block mb-1">自動配分予測（伸縮計算）:</span>
+              <div class="flex justify-between text-slate-600">
+                <span>基準：</span>
+                <span id="preview-base-info">20 ページ ➔ 全22週</span>
+              </div>
+              <div class="flex justify-between font-semibold text-slate-700">
+                <span>今回：</span>
+                <span id="preview-calc-info" class="text-brand-600">20 ページ ➔ 全22週 (第1〜22週)</span>
+              </div>
+              <p class="text-[10px] text-slate-400 mt-1 leading-relaxed">
+                ※テンプレートに定義された各職種・フェーズの工数と週の幅が、ページ数比率に応じて自動伸縮・配分されます。
+              </p>
+            </div>
+
+            <button type="submit" class="w-full bg-brand-600 hover:bg-brand-700 text-white font-medium rounded-lg text-sm px-4 py-3 shadow transition duration-150">
+              自動配分して案件を追加
+            </button>
+          </form>
+        </div>
+
+        <!-- 登録案件一覧 -->
+        <div class="bg-white rounded-xl shadow-sm p-6 border border-slate-200 lg:col-span-2">
+          <div class="flex justify-between items-center mb-4">
+            <h3 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <svg class="w-5 h-5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path></svg>
+              登録中の案件リスト
+            </h3>
+            <span id="project-count" class="text-xs bg-slate-100 text-slate-600 font-medium px-2.5 py-1 rounded-full">0 案件</span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-50 text-slate-500 text-xs uppercase font-semibold border-b border-slate-200">
+                  <th class="p-3">案件名</th>
+                  <th class="p-3">種別 / ページ数</th>
+                  <th class="p-3">期間（開始〜終了）</th>
+                  <th class="p-3">総工数(算出)</th>
+                  <th class="p-3 text-center">操作</th>
+                </tr>
+              </thead>
+              <tbody id="project-list-body" class="divide-y divide-slate-100 text-sm">
+                <!-- JSで動的に追加 -->
+              </tbody>
+            </table>
+          </div>
+          <div id="no-projects-list" class="hidden text-center py-12 text-slate-400">
+            案件がまだ登録されていません。左のフォームから作成してください。
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+
+    <!-- 3. 配分テンプレートタブ -->
+    <div id="view-templates" class="space-y-6 hidden">
+      
+      <div class="bg-white rounded-xl shadow-sm p-6 border border-slate-200">
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+          <div>
+            <h3 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <svg class="w-5 h-5 text-brand-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+              配分テンプレート設定
+            </h3>
+            <p class="text-sm text-slate-500 mt-1">
+              サイト種別ごとのフェーズ配分基準を設定します。入力ページ数に応じて、ここでの定義が比例計算で自動伸縮されます。
+            </p>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="createNewTemplate()" class="bg-brand-600 hover:bg-brand-700 text-white font-medium rounded-lg text-sm px-4 py-2 shadow transition">
+              + 新規サイト種別を追加
+            </button>
+            <button onclick="resetTemplatesToDefault()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium rounded-lg text-sm px-4 py-2 transition border border-slate-200">
+              初期状態に戻す
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
+          <!-- テンプレートリストサイドバー -->
+          <div class="md:col-span-1 border-r border-slate-200 pr-0 md:pr-4 space-y-2" id="template-sidebar-list">
+            <!-- JSで動的に追加 -->
+          </div>
+
+          <!-- テンプレート編集エリア -->
+          <div class="md:col-span-3 bg-slate-50 rounded-xl p-6 border border-slate-100" id="template-editor-area">
+            <!-- JSで選択されたテンプレートの編集フォームを表示 -->
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- 4. 上限工数設定タブ -->
+    <div id="view-limits" class="space-y-6 hidden">
+      
+      <div class="bg-white rounded-xl shadow-sm p-6 border border-slate-200">
+        <h3 class="text-lg font-bold text-slate-900 mb-2 flex items-center gap-2">
+          <svg class="w-5 h-5 text-brand-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
+          職種別 週次上限工数の設定
+        </h3>
+        <p class="text-sm text-slate-500 mb-6">
+          各事業部・各職種の週あたりの上限工数（合計：時間数）を編集できます。メンバー数や稼働時間の変動に合わせて調整してください。
+        </p>
+
+        <form onsubmit="saveRoleLimits(event)" class="space-y-6">
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            
+            <!-- NPO事業部 -->
+            <div class="space-y-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
+              <span class="font-bold text-slate-900 border-b border-slate-300 pb-1.5 block">NPO事業部</span>
+              <div class="space-y-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">NPO事業部 Sales (h / 週)</label>
+                  <input type="number" id="limit-NPO_Sales" required min="0" class="w-full bg-white border border-slate-300 rounded-lg text-sm px-3 py-2">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">NPO事業部 Dir (h / 週)</label>
+                  <input type="number" id="limit-NPO_Dir" required min="0" class="w-full bg-white border border-slate-300 rounded-lg text-sm px-3 py-2">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">インターン (h / 週)</label>
+                  <input type="number" id="limit-NPO_Intern" required min="0" class="w-full bg-white border border-slate-300 rounded-lg text-sm px-3 py-2">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">NPO事業部 Des (h / 週)</label>
+                  <input type="number" id="limit-NPO_Des" required min="0" class="w-full bg-white border border-slate-300 rounded-lg text-sm px-3 py-2">
+                </div>
+              </div>
+            </div>
+
+            <!-- 全社エンジニア -->
+            <div class="space-y-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
+              <span class="font-bold text-slate-900 border-b border-slate-300 pb-1.5 block">全社共通エンジニア</span>
+              <div class="space-y-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">全社フロント Dev (h / 週)</label>
+                  <input type="number" id="limit-DEV_Front" required min="0" class="w-full bg-white border border-slate-300 rounded-lg text-sm px-3 py-2">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">全社サーバー Dev (h / 週)</label>
+                  <input type="number" id="limit-DEV_Server" required min="0" class="w-full bg-white border border-slate-300 rounded-lg text-sm px-3 py-2">
+                </div>
+              </div>
+            </div>
+
+            <!-- 病院事業部 -->
+            <div class="space-y-4 bg-slate-50 p-4 rounded-xl border border-slate-200 col-span-1 lg:col-span-1">
+              <span class="font-bold text-slate-900 border-b border-slate-300 pb-1.5 block">病院事業部</span>
+              <div class="space-y-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">病院事業部 Sales (h / 週)</label>
+                  <input type="number" id="limit-MED_Sales" required min="0" class="w-full bg-white border border-slate-300 rounded-lg text-sm px-3 py-2">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">病院事業部 CR (h / 週)</label>
+                  <input type="number" id="limit-MED_CR" required min="0" class="w-full bg-white border border-slate-300 rounded-lg text-sm px-3 py-2">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">病院事業部 Dir (h / 週)</label>
+                  <input type="number" id="limit-MED_Dir" required min="0" class="w-full bg-white border border-slate-300 rounded-lg text-sm px-3 py-2">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">病院事業部 Des (h / 週)</label>
+                  <input type="number" id="limit-MED_Des" required min="0" class="w-full bg-white border border-slate-300 rounded-lg text-sm px-3 py-2">
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+          <div class="flex justify-end gap-3 pt-4 border-t border-slate-100">
+            <button type="button" onclick="resetLimitsToDefault()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium rounded-lg text-sm px-4 py-2.5 transition border border-slate-200">
+              初期値にリセット
+            </button>
+            <button type="submit" class="bg-brand-600 hover:bg-brand-700 text-white font-medium rounded-lg text-sm px-6 py-2.5 shadow transition">
+              上限設定を保存
+            </button>
+          </div>
+        </form>
+      </div>
+
+    </div>
+
+  </main>
+
+  <!-- 簡易トースト通知エリア -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-10 opacity-0 pointer-events-none transition-all duration-300 bg-slate-900 text-white text-sm px-4 py-3 rounded-lg shadow-xl flex items-center gap-2">
+    <span id="toast-message">メッセージ</span>
+  </div>
+
+  <!-- フッター -->
+  <footer class="bg-slate-100 border-t border-slate-200 py-4 text-center text-xs text-slate-500">
+    <div class="max-w-7xl mx-auto px-4">
+      リソース可視化アプリ © 2026 - LocalStorageによりブラウザに自動保存されます
+    </div>
+  </footer>
+
+  <script>
+    // =========================================================================
+    // 1. 定数・初期設定値の定義
+    // =========================================================================
+    
+    // 職種の定義とカテゴリ分け
+    const ROLES = {
+      NPO_Sales: { name: 'NPO Sales', category: 'NPO事業部' },
+      NPO_Dir: { name: 'NPO Dir', category: 'NPO事業部' },
+      NPO_Intern: { name: 'インターン', category: 'NPO事業部' },
+      NPO_Des: { name: 'NPO Des', category: 'NPO事業部' },
+      DEV_Front: { name: 'フロント Dev', category: '全社共通' },
+      DEV_Server: { name: 'サーバー Dev', category: '全社共通' },
+      MED_Sales: { name: '病院 Sales', category: '病院事業部' },
+      MED_CR: { name: '病院 CR', category: '病院事業部' },
+      MED_Dir: { name: '病院 Dir', category: '病院事業部' },
+      MED_Des: { name: '病院 Des', category: '病院事業部' },
+    };
+
+    // デフォルトの職種別週次上限工数 (時間)
+    const DEFAULT_LIMITS = {
+      NPO_Sales: 20,
+      NPO_Dir: 270,
+      NPO_Intern: 32,
+      NPO_Des: 270,
+      DEV_Front: 225,
+      DEV_Server: 135,
+      MED_Sales: 180,
+      MED_CR: 75,
+      MED_Dir: 225,
+      MED_Des: 180
+    };
+
+    // サンプルのNPO団体サイト配分テンプレート
+    const DEFAULT_TEMPLATES = [
+      {
+        id: 'npo-site',
+        name: 'NPO団体サイト',
+        basePages: 20,
+        phases: [
+          { id: 'p1', name: 'ヒアリング・企画', startWeek: 1, endWeek: 4, roles: [{ role: 'NPO_Dir', hours: 16 }] },
+          { id: 'p2', name: 'TOP設計', startWeek: 5, endWeek: 6, roles: [{ role: 'NPO_Dir', hours: 16 }] },
+          { id: 'p3', name: 'サブ設計', startWeek: 7, endWeek: 12, roles: [{ role: 'NPO_Dir', hours: 40 }] },
+          { id: 'p4', name: 'TOPデザイン', startWeek: 7, endWeek: 8, roles: [{ role: 'NPO_Des', hours: 20 }] },
+          { id: 'p5', name: 'サブデザイン', startWeek: 9, endWeek: 13, roles: [{ role: 'NPO_Des', hours: 40 }] },
+          { id: 'p6', name: 'TOPコーディング実装', startWeek: 9, endWeek: 9, roles: [{ role: 'DEV_Front', hours: 20 }] },
+          { id: 'p7', name: 'サブコーディング実装', startWeek: 10, endWeek: 14, roles: [{ role: 'DEV_Front', hours: 40 }] },
+          { id: 'p8', name: 'テストサイト構築', startWeek: 15, endWeek: 16, roles: [{ role: 'DEV_Front', hours: 20 }] },
+          { id: 'p9', name: 'テストサイトチェック', startWeek: 17, endWeek: 20, roles: [{ role: 'DEV_Front', hours: 20 }, { role: 'NPO_Dir', hours: 20 }] },
+          { id: 'p10', name: '公開', startWeek: 20, endWeek: 20, roles: [{ role: 'DEV_Server', hours: 8 }] },
+          { id: 'p11', name: '検収', startWeek: 21, endWeek: 22, roles: [{ role: 'DEV_Front', hours: 5 }, { role: 'NPO_Dir', hours: 5 }] }
+        ],
+        ongoing: [
+          { id: 'o1', role: 'NPO_Dir', hours: 4 } // 1〜22週（通期）毎週4h
+        ]
+      },
+      {
+        id: 'med-site',
+        name: '病院サイト',
+        basePages: 20,
+        phases: [
+          { id: 'm1', name: 'ディレクション・取材', startWeek: 1, endWeek: 6, roles: [{ role: 'MED_Dir', hours: 30 }] },
+          { id: 'm2', name: 'ワイヤー設計', startWeek: 7, endWeek: 10, roles: [{ role: 'MED_Dir', hours: 24 }] },
+          { id: 'm3', name: 'デザイン制作', startWeek: 11, endWeek: 16, roles: [{ role: 'MED_Des', hours: 45 }] },
+          { id: 'm4', name: 'フロント開発', startWeek: 17, endWeek: 22, roles: [{ role: 'DEV_Front', hours: 50 }] },
+          { id: 'm5', name: 'システム開発', startWeek: 19, endWeek: 24, roles: [{ role: 'DEV_Server', hours: 30 }] },
+          { id: 'm6', name: '総合チェック', startWeek: 23, endWeek: 26, roles: [{ role: 'MED_CR', hours: 20 }, { role: 'MED_Dir', hours: 15 }] }
+        ],
+        ongoing: [
+          { id: 'mo1', role: 'MED_Dir', hours: 2 }
+        ]
+      },
+      {
+        id: 'recruit-site',
+        name: '採用サイト',
+        basePages: 10,
+        phases: [
+          { id: 'r1', name: '企画・構成案', startWeek: 1, endWeek: 3, roles: [{ role: 'NPO_Dir', hours: 15 }] },
+          { id: 'r2', name: 'デザイン', startWeek: 4, endWeek: 7, roles: [{ role: 'NPO_Des', hours: 24 }] },
+          { id: 'r3', name: '実装', startWeek: 8, endWeek: 11, roles: [{ role: 'DEV_Front', hours: 30 }] },
+          { id: 'r4', name: '公開チェック', startWeek: 11, endWeek: 12, roles: [{ role: 'NPO_Dir', hours: 8 }] }
+        ],
+        ongoing: []
+      },
+      {
+        id: 'lp',
+        name: 'LP（ランディングページ）',
+        basePages: 1,
+        phases: [
+          { id: 'l1', name: '原稿作成・構成', startWeek: 1, endWeek: 2, roles: [{ role: 'NPO_Dir', hours: 8 }] },
+          { id: 'l2', name: 'デザイン制作', startWeek: 3, endWeek: 4, roles: [{ role: 'NPO_Des', hours: 16 }] },
+          { id: 'l3', name: 'コーディング', startWeek: 5, endWeek: 6, roles: [{ role: 'DEV_Front', hours: 16 }] }
+        ],
+        ongoing: []
+      }
+    ];
+
+    // デモ・サンプルの登録案件
+    const DEFAULT_PROJECTS = [
+      {
+        id: 'p-npo-group',
+        name: 'A団体様 団体サイトリニューアル',
+        typeId: 'npo-site',
+        pages: 20,
+        startWeek: 1,
+      },
+      {
+        id: 'p-npo-group-sm',
+        name: 'B環境NGO様 特設サイト',
+        typeId: 'npo-site',
+        pages: 10, // ページ数が半分なので工数も期間も約半分
+        startWeek: 5,
+      },
+      {
+        id: 'p-med-hospital',
+        name: 'C総合病院様 病院サイト新規構築',
+        typeId: 'med-site',
+        pages: 25, // 25ページに伸縮
+        startWeek: 2,
+      }
+    ];
+
+    // =========================================================================
+    // 2. アプリ全体のステート管理 (State)
+    // =========================================================================
+    let state = {
+      limits: {},
+      templates: [],
+      projects: [],
+      activeTab: 'dashboard',
+      editingTemplateId: 'npo-site' // 初期表示のテンプレート編集ターゲット
+    };
+
+    // =========================================================================
+    // 3. データ永続化 (LocalStorage) ＆ 初期化
+    // =========================================================================
+    function initApp() {
+      // 1. 上限工数の読み込み
+      const storedLimits = localStorage.getItem('resource_limits');
+      if (storedLimits) {
+        state.limits = JSON.parse(storedLimits);
+      } else {
+        state.limits = { ...DEFAULT_LIMITS };
+        localStorage.setItem('resource_limits', JSON.stringify(state.limits));
+      }
+
+      // 2. テンプレートの読み込み
+      const storedTemplates = localStorage.getItem('resource_templates');
+      if (storedTemplates) {
+        state.templates = JSON.parse(storedTemplates);
+      } else {
+        state.templates = JSON.parse(JSON.stringify(DEFAULT_TEMPLATES));
+        localStorage.setItem('resource_templates', JSON.stringify(state.templates));
+      }
+
+      // 3. 登録案件の読み込み
+      const storedProjects = localStorage.getItem('resource_projects');
+      if (storedProjects) {
+        state.projects = JSON.parse(storedProjects);
+      } else {
+        state.projects = JSON.parse(JSON.stringify(DEFAULT_PROJECTS));
+        localStorage.setItem('resource_projects', JSON.stringify(state.projects));
+      }
+
+      // 初期選択されるテンプレートIDを確認
+      if (state.templates.length > 0) {
+        state.editingTemplateId = state.templates[0].id;
+      }
+
+      // 選択セレクトボックスなどのUIリフレッシュ
+      refreshTemplateSelects();
+      
+      // 各画面の描写
+      renderDashboard();
+      renderProjectsList();
+      renderTemplateSidebar();
+      renderTemplateEditor();
+      fillLimitsForm();
+
+      updateEstimatedWeeks();
+    }
+
+    // 保存処理の共通化
+    function saveState(key) {
+      localStorage.setItem(`resource_${key}`, JSON.stringify(state[key]));
+    }
+
+    // =========================================================================
+    // 4. 計算ロジック部（自動配分・比例伸縮の核）
+    // =========================================================================
+    
+    /**
+     * 特定の案件が週ごとにどの職種に何時間の工数を配分するかを詳細に計算する
+     * @param {Object} project - 案件オブジェクト
+     * @returns {Object} { allocations: Array, totalWeeks: number, details: Array }
+     */
+    function calculateProjectAllocation(project) {
+      const template = state.templates.find(t => t.id === project.typeId);
+      if (!template) {
+        return { allocations: [], totalWeeks: 0, details: [] };
+      }
+
+      // 比例縮小・拡大の比率を計算
+      const ratio = project.pages / template.basePages;
+      const allocations = []; // 全配分データの平坦化
+      const details = [];     // タイムラインや内訳表示用
+
+      // 1. フェーズ工数の計算と伸縮
+      template.phases.forEach(phase => {
+        // 境界（開始・終了）の伸縮
+        // 各フェーズの開始は (週 - 1)、終了は (週) とした絶対値を伸縮して、丸める
+        const tStartNew = (phase.startWeek - 1) * ratio;
+        const tEndNew = phase.endWeek * ratio;
+
+        // 新しい相対週を算出 (丸めて実数に変換)
+        const relStart = Math.round(tStartNew) + 1;
+        // 少なくとも開始週より1以上大きな値にする（最低1週間の幅を担保）
+        const relEnd = Math.max(relStart, Math.round(tEndNew));
+        const durationWeeks = relEnd - relStart + 1;
+
+        // フェーズの工数も比例で伸縮
+        const scaledPhaseRoles = phase.roles.map(r => {
+          const scaledHours = r.hours * ratio;
+          const hoursPerWeek = scaledHours / durationWeeks;
+          return {
+            role: r.role,
+            totalHours: scaledHours,
+            hoursPerWeek: hoursPerWeek
+          };
+        });
+
+        // 週ごとの配分データに分解
+        for (let w = relStart; w <= relEnd; w++) {
+          const absoluteWeek = project.startWeek + w - 1;
+          scaledPhaseRoles.forEach(r => {
+            allocations.push({
+              week: absoluteWeek,
+              role: r.role,
+              hours: r.hoursPerWeek,
+              source: `フェーズ: ${phase.name}`
+            });
+          });
+        }
+
+        details.push({
+          name: phase.name,
+          baseWeeks: `${phase.startWeek}〜${phase.endWeek}週`,
+          calcWeeks: `${project.startWeek + relStart - 1}〜${project.startWeek + relEnd - 1}週`,
+          relStart,
+          relEnd,
+          roles: scaledPhaseRoles
+        });
+      });
+
+      // 2. 全体期間（総週数）を算出（フェーズの最大終了相対週）
+      let maxRelEnd = 1;
+      details.forEach(d => {
+        if (d.relEnd > maxRelEnd) maxRelEnd = d.relEnd;
+      });
+
+      // 3. 通期工数の計算
+      template.ongoing.forEach(item => {
+        // 通期工数（毎週固定）も比例で増減する
+        const scaledHours = item.hours * ratio;
+        for (let w = 1; w <= maxRelEnd; w++) {
+          const absoluteWeek = project.startWeek + w - 1;
+          allocations.push({
+            week: absoluteWeek,
+            role: item.role,
+            hours: scaledHours,
+            source: '通期(毎週固定)'
+          });
+        }
+      });
+
+      return {
+        allocations,
+        totalWeeks: maxRelEnd,
+        details,
+        ratio
+      };
+    }
+
+    // =========================================================================
+    // 5. 週次リソース集計 (Aggregation)
+    // =========================================================================
+    
+    /**
+     * 全案件のデータを週×職種にマージ集計する
+     * @param {number} maxWeek - 表示限界週数
+     */
+    function aggregateWeeklyResources(maxWeek) {
+      const data = {}; // { [week]: { [role]: hours } }
+
+      // 初期化
+      for (let w = 1; w <= maxWeek; w++) {
+        data[w] = {};
+        Object.keys(ROLES).forEach(role => {
+          data[w][role] = 0;
+        });
+      }
+
+      // 各案件の工数を足し算
+      state.projects.forEach(project => {
+        const { allocations } = calculateProjectAllocation(project);
+        allocations.forEach(alloc => {
+          if (alloc.week >= 1 && alloc.week <= maxWeek) {
+            data[alloc.week][alloc.role] += alloc.hours;
+          }
+        });
+      });
+
+      return data;
+    }
+
+
+    // =========================================================================
+    // 6. UIレンダリング: ダッシュボード (ヒートマップ・ガントチャート)
+    // =========================================================================
+    
+    function renderDashboard() {
+      const rangeVal = document.getElementById('dashboard-week-range').value;
+      const [startW, endW] = rangeVal.split('-').map(Number);
+      const totalDisplayWeeks = endW - startW + 1;
+
+      // 1. ヘッダー週番号の描画
+      const headerContainer = document.getElementById('header-weeks-container');
+      headerContainer.innerHTML = '';
+      for (let w = startW; w <= endW; w++) {
+        const weekEl = document.createElement('div');
+        weekEl.className = 'w-10 text-center shrink-0 py-1 font-bold border-r border-slate-200 text-[10px] text-slate-500';
+        weekEl.innerText = `${w}週`;
+        headerContainer.appendChild(weekEl);
+      }
+
+      // 集計データの取得
+      const aggregatedData = aggregateWeeklyResources(endW);
+
+      // 2. ヒートマップ行の描画
+      const tbody = document.getElementById('heatmap-body');
+      tbody.innerHTML = '';
+
+      // 職種をカテゴリ順（または定義順）に走査
+      Object.keys(ROLES).forEach(roleKey => {
+        const roleInfo = ROLES[roleKey];
+        const limit = state.limits[roleKey] || 0;
+
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50/80 transition-colors';
+
+        // 職種名セル
+        const tdName = document.createElement('td');
+        tdName.className = 'p-3 sticky left-0 bg-white font-medium text-slate-800 text-xs border-r border-slate-200 shadow-[2px_0_5px_rgba(0,0,0,0.03)] z-10';
+        tdName.innerHTML = `
+          <div class="font-semibold">${roleInfo.name}</div>
+          <div class="text-[10px] text-slate-400">上限: ${limit}h</div>
+        `;
+        tr.appendChild(tdName);
+
+        // 各週の工数セル
+        const flexCell = document.createElement('td');
+        flexCell.className = 'p-0';
+        const cellContainer = document.createElement('div');
+        cellContainer.className = 'flex';
+
+        for (let w = startW; w <= endW; w++) {
+          const currentHours = aggregatedData[w]?.[roleKey] || 0;
+          const percent = limit > 0 ? (currentHours / limit) * 100 : 0;
+
+          const cell = document.createElement('div');
+          cell.className = 'w-10 h-12 flex flex-col items-center justify-center border-r border-slate-100 text-[10px] shrink-0 font-medium relative transition-all duration-150 group';
+          
+          // パーセンテージに応じたヒートマップ背景クラス
+          let bgClass = 'bg-emerald-50 text-emerald-800';
+          if (currentHours === 0) {
+            bgClass = 'bg-white text-slate-300';
+          } else if (percent > 100) {
+            bgClass = 'bg-rose-100 text-rose-800 font-bold';
+          } else if (percent >= 80) {
+            bgClass = 'bg-amber-100 text-amber-800';
+          }
+
+          cell.className += ` ${bgClass}`;
+          
+          // 工数表示
+          const roundedHours = Math.round(currentHours * 10) / 10;
+          cell.innerHTML = `
+            <span>${roundedHours > 0 ? roundedHours + 'h' : '-'}</span>
+            <span class="text-[8px] opacity-60">${roundedHours > 0 ? Math.round(percent) + '%' : ''}</span>
+          `;
+
+          // ツールチップ
+          const tooltip = document.createElement('div');
+          tooltip.className = 'absolute bottom-full left-1/2 transform -translate-x-1/2 bg-slate-900 text-white text-xs rounded py-1 px-2.5 whitespace-nowrap opacity-0 pointer-events-none transition-opacity duration-150 z-30 shadow-lg mb-1';
+          tooltip.innerHTML = `
+            <div class="font-bold">${roleInfo.name} (第${w}週)</div>
+            <div>配分工数: <span class="font-bold text-sky-300">${roundedHours} h</span></div>
+            <div>上限工数: ${limit} h (使用率: ${Math.round(percent)}%)</div>
+          `;
+          cell.appendChild(tooltip);
+          
+          // ホバーでツールチップ表示
+          cell.addEventListener('mouseenter', () => tooltip.classList.remove('opacity-0'));
+          cell.addEventListener('mouseleave', () => tooltip.classList.add('opacity-0'));
+
+          cellContainer.appendChild(cell);
+        }
+        flexCell.appendChild(cellContainer);
+        tr.appendChild(flexCell);
+        tbody.appendChild(tr);
+      });
+
+      // 3. ガントチャートの描画
+      renderGanttChart(startW, endW);
+    }
+
+    /**
+     * タイムライン（ガントチャート）の描写
+     */
+    function renderGanttChart(startW, endW) {
+      const ganttWeeksHeader = document.getElementById('gantt-weeks-header');
+      const ganttRowsContainer = document.getElementById('gantt-rows-container');
+      const noProjectsTimeline = document.getElementById('no-projects-timeline');
+
+      ganttWeeksHeader.innerHTML = '';
+      ganttRowsContainer.innerHTML = '';
+
+      if (state.projects.length === 0) {
+        noProjectsTimeline.classList.remove('hidden');
+        return;
+      } else {
+        noProjectsTimeline.classList.add('hidden');
+      }
+
+      // 左側のタイトルラベル用のスペースを確保した幅
+      const weekWidth = 32; // px
+
+      // 週ヘッダー
+      const flexHeader = document.createElement('div');
+      flexHeader.className = 'flex pl-48'; // 職種列の幅とあわせる
+      for (let w = startW; w <= endW; w++) {
+        const hEl = document.createElement('div');
+        hEl.className = 'text-center font-bold text-xs text-slate-500 shrink-0 border-r border-slate-100';
+        hEl.style.width = `${weekWidth}px`;
+        hEl.innerText = `${w}`;
+        flexHeader.appendChild(hEl);
+      }
+      ganttWeeksHeader.appendChild(flexHeader);
+
+      // 各案件をチャート行として描写
+      state.projects.forEach(project => {
+        const template = state.templates.find(t => t.id === project.typeId);
+        if (!template) return;
+
+        const { details, totalWeeks } = calculateProjectAllocation(project);
+
+        const projectRow = document.createElement('div');
+        projectRow.className = 'flex items-center hover:bg-slate-50/50 py-2 rounded-lg transition-colors';
+
+        // 左側：案件基本情報
+        const leftInfo = document.createElement('div');
+        leftInfo.className = 'w-48 pr-4 shrink-0';
+        leftInfo.innerHTML = `
+          <div class="font-semibold text-slate-800 text-xs truncate" title="${project.name}">${project.name}</div>
+          <div class="text-[10px] text-slate-400 flex items-center justify-between">
+            <span>${template.name} (${project.pages}p)</span>
+            <span class="bg-brand-50 text-brand-700 px-1.5 py-0.2 rounded font-semibold text-[9px]">第${project.startWeek}週〜</span>
+          </div>
+        `;
+        projectRow.appendChild(leftInfo);
+
+        // 右側：チャートタイムラインバー
+        const timelineTrack = document.createElement('div');
+        timelineTrack.className = 'flex shrink-0 relative bg-slate-100 h-10 rounded-lg overflow-hidden flex-grow border border-slate-200/60';
+        // 全体の幅に合わせる
+        const trackWidth = (endW - startW + 1) * weekWidth;
+        timelineTrack.style.width = `${trackWidth}px`;
+
+        // 案件全体のカバー期間をハイライト
+        const startOffset = (project.startWeek - startW) * weekWidth;
+        const totalDurationWidth = totalWeeks * weekWidth;
+
+        // フェーズごとにバーを重ねて描写
+        details.forEach((phase, index) => {
+          // 案件内での開始週、終了週をベースに、絶対タイムラインにおける週を算出
+          const absStart = project.startWeek + phase.relStart - 1;
+          const absEnd = project.startWeek + phase.relEnd - 1;
+
+          // 表示範囲外は描画しない、または一部クリップ
+          if (absEnd < startW || absStart > endW) return;
+
+          const renderStart = Math.max(absStart, startW);
+          const renderEnd = Math.min(absEnd, endW);
+          const offsetLeft = (renderStart - startW) * weekWidth;
+          const widthVal = (renderEnd - renderStart + 1) * weekWidth;
+
+          // フェーズを可視化する小さなバー
+          const phaseBar = document.createElement('div');
+          phaseBar.className = 'absolute top-1 bottom-1 rounded shadow-sm flex items-center justify-center text-[9px] text-white font-medium cursor-pointer transition-transform hover:scale-[1.02] overflow-hidden truncate px-1';
+          
+          // フェーズごとに色を割り振る
+          const colorClasses = [
+            'bg-sky-500 hover:bg-sky-600',
+            'bg-indigo-500 hover:bg-indigo-600',
+            'bg-teal-500 hover:bg-teal-600',
+            'bg-purple-500 hover:bg-purple-600',
+            'bg-emerald-500 hover:bg-emerald-600',
+            'bg-amber-500 hover:bg-amber-600',
+            'bg-orange-500 hover:bg-orange-600',
+            'bg-fuchsia-500 hover:bg-fuchsia-600',
+            'bg-pink-500 hover:bg-pink-600',
+            'bg-cyan-500 hover:bg-cyan-600'
+          ];
+          const colorClass = colorClasses[index % colorClasses.length];
+          phaseBar.className += ` ${colorClass}`;
+          
+          phaseBar.style.left = `${offsetLeft}px`;
+          phaseBar.style.width = `${widthVal}px`;
+          phaseBar.innerText = phase.name;
+
+          // ツールチップ
+          const tooltip = document.createElement('div');
+          tooltip.className = 'absolute bg-slate-900 text-white text-xs rounded p-2 z-40 shadow-lg pointer-events-none opacity-0 transition-opacity duration-150 absolute';
+          tooltip.style.left = `${offsetLeft}px`;
+          tooltip.style.top = `-75px`;
+          
+          let roleDetailsHtml = phase.roles.map(r => `<div>${ROLES[r.role]?.name || r.role}: <span class="font-bold text-sky-300">${Math.round(r.totalHours*10)/10}h</span> (${Math.round(r.hoursPerWeek*10)/10}h/週)</div>`).join('');
+          
+          tooltip.innerHTML = `
+            <div class="font-bold border-b border-slate-700 pb-1 mb-1">${phase.name}</div>
+            <div class="text-[10px]">期間: 第${absStart}週〜第${absEnd}週 (${absEnd - absStart + 1}週間)</div>
+            <div class="text-[10px] mt-1 text-slate-300">${roleDetailsHtml}</div>
+          `;
+          
+          phaseBar.appendChild(tooltip);
+          phaseBar.addEventListener('mouseenter', () => tooltip.classList.remove('opacity-0'));
+          phaseBar.addEventListener('mouseleave', () => tooltip.classList.add('opacity-0'));
+
+          timelineTrack.appendChild(phaseBar);
+        });
+
+        projectRow.appendChild(timelineTrack);
+        ganttRowsContainer.appendChild(projectRow);
+      });
+    }
+
+
+    // =========================================================================
+    // 7. UIレンダリング: 案件登録・管理
+    // =========================================================================
+    
+    // サイト種別のセレクトボックスなどのリフレッシュ
+    function refreshTemplateSelects() {
+      const projTypeSelect = document.getElementById('proj-type');
+      projTypeSelect.innerHTML = '';
+      state.templates.forEach(t => {
+        const option = document.createElement('option');
+        option.value = t.id;
+        option.innerText = t.name;
+        projTypeSelect.appendChild(option);
+      });
+    }
+
+    // ページ数入力時に自動伸縮される週の目安をリアルタイム算出
+    function updateEstimatedWeeks() {
+      const selectedTypeId = document.getElementById('proj-type').value;
+      const pages = parseInt(document.getElementById('proj-pages').value) || 1;
+      const startWeek = parseInt(document.getElementById('proj-start-week').value) || 1;
+
+      const template = state.templates.find(t => t.id === selectedTypeId);
+      if (!template) return;
+
+      const ratio = pages / template.basePages;
+      
+      // フェーズの最大終了週を予測
+      let maxRelEnd = 1;
+      template.phases.forEach(phase => {
+        const tEndNew = phase.endWeek * ratio;
+        const relStart = Math.round((phase.startWeek - 1) * ratio) + 1;
+        const relEnd = Math.max(relStart, Math.round(tEndNew));
+        if (relEnd > maxRelEnd) maxRelEnd = relEnd;
+      });
+
+      document.getElementById('preview-base-info').innerText = `${template.basePages} ページ ➔ 全${calculateBaseTotalWeeks(template)}週`;
+      document.getElementById('preview-calc-info').innerText = `${pages} ページ ➔ 全${maxRelEnd}週 (第${startWeek}〜${startWeek + maxRelEnd - 1}週)`;
+    }
+
+    function calculateBaseTotalWeeks(template) {
+      let max = 1;
+      template.phases.forEach(p => {
+        if (p.endWeek > max) max = p.endWeek;
+      });
+      return max;
+    }
+
+    // 新規案件登録の送信処理
+    function handleProjectSubmit(e) {
+      e.preventDefault();
+      const name = document.getElementById('proj-name').value;
+      const typeId = document.getElementById('proj-type').value;
+      const pages = parseInt(document.getElementById('proj-pages').value);
+      const startWeek = parseInt(document.getElementById('proj-start-week').value);
+
+      const newProject = {
+        id: 'p-' + Date.now(),
+        name,
+        typeId,
+        pages,
+        startWeek
+      };
+
+      state.projects.push(newProject);
+      saveState('projects');
+      showToast('案件を追加し、自動配分を行いました。');
+      
+      // フォーム初期化
+      document.getElementById('proj-name').value = '';
+      document.getElementById('proj-pages').value = '20';
+      document.getElementById('proj-start-week').value = '1';
+
+      renderProjectsList();
+      renderDashboard(); // ダッシュボードを即時反映
+      updateEstimatedWeeks();
+    }
+
+    // 案件リストの描画
+    function renderProjectsList() {
+      const tbody = document.getElementById('project-list-body');
+      const noProjEl = document.getElementById('no-projects-list');
+      const countEl = document.getElementById('project-count');
+
+      tbody.innerHTML = '';
+      countEl.innerText = `${state.projects.length} 案件`;
+
+      if (state.projects.length === 0) {
+        noProjEl.classList.remove('hidden');
+        return;
+      } else {
+        noProjEl.classList.add('hidden');
+      }
+
+      state.projects.forEach(project => {
+        const template = state.templates.find(t => t.id === project.typeId);
+        const { totalWeeks, allocations } = calculateProjectAllocation(project);
+
+        // 各職種の配分合計を算出
+        let totalHours = allocations.reduce((sum, item) => sum + item.hours, 0);
+
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50 transition-colors border-b border-slate-100';
+        tr.innerHTML = `
+          <td class="p-3 font-semibold text-slate-800">${project.name}</td>
+          <td class="p-3">
+            <span class="text-xs bg-slate-100 text-slate-600 px-2 py-1 rounded font-medium">${template ? template.name : '不明なサイト'}</span>
+            <span class="text-xs font-bold text-slate-500 ml-1">${project.pages} ページ</span>
+          </td>
+          <td class="p-3 text-xs">
+            <span class="font-semibold text-brand-700">第${project.startWeek}週 〜 第${project.startWeek + totalWeeks - 1}週</span>
+            <span class="text-slate-400"> (${totalWeeks}週間)</span>
+          </td>
+          <td class="p-3 font-semibold text-xs text-slate-700">${Math.round(totalHours * 10) / 10} h</td>
+          <td class="p-3 text-center">
+            <button onclick="deleteProject('${project.id}')" class="text-xs bg-rose-50 hover:bg-rose-100 text-rose-600 font-medium px-2.5 py-1.5 rounded transition">
+              削除
+            </button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    // 案件削除
+    function deleteProject(id) {
+      if (confirm('この案件を削除しますか？配分された工数も自動的に解放されます。')) {
+        state.projects = state.projects.filter(p => p.id !== id);
+        saveState('projects');
+        showToast('案件を削除しました。');
+        renderProjectsList();
+        renderDashboard();
+      }
+    }
+
+
+    // =========================================================================
+    // 8. UIレンダリング: 配分テンプレート設定
+    // =========================================================================
+    
+    // サイドバーの表示
+    function renderTemplateSidebar() {
+      const container = document.getElementById('template-sidebar-list');
+      container.innerHTML = '';
+
+      state.templates.forEach(t => {
+        const btn = document.createElement('button');
+        btn.onclick = () => selectTemplate(t.id);
+        
+        // アクティブ表示の切り替え
+        if (state.editingTemplateId === t.id) {
+          btn.className = 'w-full text-left p-3 rounded-lg text-sm font-semibold bg-brand-600 text-white shadow-md transition-all duration-150';
+        } else {
+          btn.className = 'w-full text-left p-3 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-200/60 transition-all duration-150';
+        }
+
+        btn.innerText = t.name;
+        container.appendChild(btn);
+      });
+    }
+
+    function selectTemplate(id) {
+      state.editingTemplateId = id;
+      renderTemplateSidebar();
+      renderTemplateEditor();
+    }
+
+    // 選択されたテンプレートの詳細エディタ描画
+    function renderTemplateEditor() {
+      const container = document.getElementById('template-editor-area');
+      const template = state.templates.find(t => t.id === state.editingTemplateId);
+
+      if (!template) {
+        container.innerHTML = `
+          <div class="text-center py-12 text-slate-400 bg-white rounded-lg border border-slate-200">
+            左からサイト種別を選択するか、新規作成してください。
+          </div>
+        `;
+        return;
+      }
+
+      // エディタフォームのHTMLを構築
+      container.innerHTML = `
+        <div class="space-y-6">
+          <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-slate-200">
+            <div>
+              <span class="text-xs text-brand-600 font-bold tracking-wider uppercase">テンプレート編集</span>
+              <input type="text" id="edit-tmpl-name" value="${template.name}" onchange="updateTemplateMeta()" class="text-xl font-bold bg-transparent border-b border-transparent hover:border-slate-300 focus:border-brand-500 focus:outline-none py-0.5 text-slate-900 w-full sm:w-80">
+            </div>
+            <div class="flex items-center gap-2">
+              <label class="text-sm text-slate-600 font-semibold whitespace-nowrap">基準ページ数:</label>
+              <input type="number" id="edit-tmpl-base-pages" value="${template.basePages}" onchange="updateTemplateMeta()" min="1" class="w-16 bg-white border border-slate-300 rounded text-sm px-2 py-1 text-center font-bold">
+              <span class="text-sm text-slate-500">p</span>
+              <button onclick="deleteTemplate('${template.id}')" class="text-xs bg-rose-50 hover:bg-rose-100 text-rose-600 font-medium px-2.5 py-1.5 rounded transition ml-4">
+                テンプレート削除
+              </button>
+            </div>
+          </div>
+
+          <!-- フェーズ区分一覧 -->
+          <div>
+            <div class="flex justify-between items-center mb-3">
+              <h4 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+                各フェーズの工数配分（比例伸縮の対象）
+              </h4>
+              <button onclick="addPhaseToTemplate()" class="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-semibold px-2.5 py-1.5 rounded transition">
+                + フェーズを追加
+              </button>
+            </div>
+
+            <div class="space-y-3" id="editor-phases-container">
+              <!-- JSでフェーズ一覧を展開 -->
+            </div>
+          </div>
+
+          <!-- 通期工数一覧 -->
+          <div class="pt-4 border-t border-slate-200">
+            <div class="flex justify-between items-center mb-3">
+              <h4 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                通期工数（毎週固定・全体の週数伸縮に対応）
+              </h4>
+              <button onclick="addOngoingToTemplate()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-600 font-semibold px-2.5 py-1.5 rounded transition">
+                + 通期工数を追加
+              </button>
+            </div>
+
+            <div class="space-y-2 bg-slate-100 p-4 rounded-lg" id="editor-ongoing-container">
+              <!-- JSで通期工数を展開 -->
+            </div>
+          </div>
+
+          <div class="flex justify-end gap-3 pt-4 border-t border-slate-200">
+            <span class="text-xs text-slate-400 self-center">※編集内容は自動で反映・保存されます。</span>
+          </div>
+        </div>
+      `;
+
+      // 1. フェーズ項目の構築
+      const phasesContainer = document.getElementById('editor-phases-container');
+      if (template.phases.length === 0) {
+        phasesContainer.innerHTML = '<div class="text-xs text-slate-400 py-4 text-center bg-white rounded border border-dashed border-slate-200">フェーズ定義がありません。</div>';
+      } else {
+        template.phases.forEach((phase, pIdx) => {
+          const div = document.createElement('div');
+          div.className = 'bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3 relative group';
+          
+          // 職種選択肢の構築
+          let rolesHtml = phase.roles.map((r, rIdx) => `
+            <div class="flex items-center gap-2 mt-1.5 text-xs">
+              <select onchange="updatePhaseRole('${pIdx}', '${rIdx}', 'role', this.value)" class="bg-slate-50 border border-slate-200 rounded px-2 py-1 w-44">
+                ${Object.keys(ROLES).map(k => `<option value="${k}" ${r.role === k ? 'selected' : ''}>${ROLES[k].name}</option>`).join('')}
+              </select>
+              <input type="number" value="${r.hours}" min="0" onchange="updatePhaseRole('${pIdx}', '${rIdx}', 'hours', this.value)" class="w-16 bg-slate-50 border border-slate-200 rounded px-2 py-1 text-center font-semibold">
+              <span class="text-slate-500">h</span>
+              <button onclick="removeRoleFromPhase('${pIdx}', '${rIdx}')" class="text-slate-400 hover:text-rose-500 text-xs font-semibold ml-1">✕</button>
+            </div>
+          `).join('');
+
+          div.innerHTML = `
+            <button onclick="deletePhase('${pIdx}')" class="absolute top-4 right-4 text-slate-400 hover:text-rose-500 text-xs">削除</button>
+            
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div class="sm:col-span-1">
+                <label class="block text-[10px] font-bold text-slate-500 uppercase tracking-wide">フェーズ名</label>
+                <input type="text" value="${phase.name}" onchange="updatePhaseField('${pIdx}', 'name', this.value)" class="w-full bg-slate-50 border border-slate-200 rounded-lg text-xs px-2 py-1.5 font-bold mt-1">
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500 uppercase tracking-wide">開始週 (相対)</label>
+                <input type="number" value="${phase.startWeek}" min="1" onchange="updatePhaseField('${pIdx}', 'startWeek', this.value)" class="w-full bg-slate-50 border border-slate-200 rounded-lg text-xs px-2 py-1.5 mt-1">
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-slate-500 uppercase tracking-wide">終了週 (相対)</label>
+                <input type="number" value="${phase.endWeek}" min="1" onchange="updatePhaseField('${pIdx}', 'endWeek', this.value)" class="w-full bg-slate-50 border border-slate-200 rounded-lg text-xs px-2 py-1.5 mt-1">
+              </div>
+            </div>
+
+            <div class="bg-slate-50/50 p-2.5 rounded-lg border border-slate-100">
+              <div class="flex justify-between items-center text-[10px] font-bold text-slate-500 uppercase">
+                <span>担当職種 & 基準工数</span>
+                <button onclick="addRoleToPhase('${pIdx}')" class="text-brand-600 hover:text-brand-700 font-bold">+ 職種を追加</button>
+              </div>
+              <div class="space-y-1">
+                ${rolesHtml}
+              </div>
+            </div>
+          `;
+          phasesContainer.appendChild(div);
+        });
+      }
+
+      // 2. 通期項目の構築
+      const ongoingContainer = document.getElementById('editor-ongoing-container');
+      if (template.ongoing.length === 0) {
+        ongoingContainer.innerHTML = '<div class="text-xs text-slate-400 py-2 text-center">通期工数はありません。</div>';
+      } else {
+        ongoingContainer.innerHTML = '';
+        template.ongoing.forEach((ong, oIdx) => {
+          const div = document.createElement('div');
+          div.className = 'flex items-center gap-3 bg-white p-2 rounded border border-slate-200 text-xs';
+          div.innerHTML = `
+            <span class="font-bold text-slate-500 shrink-0">毎週</span>
+            <select onchange="updateOngoingField('${oIdx}', 'role', this.value)" class="bg-slate-50 border border-slate-200 rounded px-2 py-1.5 w-44">
+              ${Object.keys(ROLES).map(k => `<option value="${k}" ${ong.role === k ? 'selected' : ''}>${ROLES[k].name}</option>`).join('')}
+            </select>
+            <input type="number" value="${ong.hours}" min="0" onchange="updateOngoingField('${oIdx}', 'hours', this.value)" class="w-16 bg-slate-50 border border-slate-200 rounded px-2 py-1.5 text-center font-semibold">
+            <span class="text-slate-500">h 固定配分</span>
+            <button onclick="deleteOngoing('${oIdx}')" class="text-slate-400 hover:text-rose-500 text-xs ml-auto">削除</button>
+          `;
+          ongoingContainer.appendChild(div);
+        });
+      }
+    }
+
+    // メタ情報更新
+    function updateTemplateMeta() {
+      const template = state.templates.find(t => t.id === state.editingTemplateId);
+      if (!template) return;
+
+      const newName = document.getElementById('edit-tmpl-name').value;
+      const basePages = parseInt(document.getElementById('edit-tmpl-base-pages').value) || 20;
+
+      template.name = newName;
+      template.basePages = basePages;
+
+      saveState('templates');
+      renderTemplateSidebar();
+      refreshTemplateSelects();
+      renderDashboard(); // ダッシュボードを即時再計算
+    }
+
+    // 各フェーズの基本データ変更
+    function updatePhaseField(pIdx, field, val) {
+      const template = state.templates.find(t => t.id === state.editingTemplateId);
+      if (!template) return;
+
+      if (field === 'startWeek' || field === 'endWeek') {
+        template.phases[pIdx][field] = parseInt(val) || 1;
+      } else {
+        template.phases[pIdx][field] = val;
+      }
+
+      saveState('templates');
+      renderDashboard();
+    }
+
+    // フェーズ内の職種別時間調整
+    function updatePhaseRole(pIdx, rIdx, field, val) {
+      const template = state.templates.find(t => t.id === state.editingTemplateId);
+      if (!template) return;
+
+      if (field === 'hours') {
+        template.phases[pIdx].roles[rIdx][field] = parseFloat(val) || 0;
+      } else {
+        template.phases[pIdx].roles[rIdx][field] = val;
+      }
+
+      saveState('templates');
+      renderDashboard();
+    }
+
+    // フェーズに新しい職種枠を追加
+    function addRoleToPhase(pIdx) {
+      const template = state.templates.find(t => t.id === state.editingTemplateId);
+      if (!template) return;
+
+      template.phases[pIdx].roles.push({
+        role: 'NPO_Dir',
+        hours: 10
+      });
+
+      saveState('templates');
+      renderTemplateEditor();
+      renderDashboard();
+    }
+
+    // フェーズから職種枠を削除
+    function removeRoleFromPhase(pIdx, rIdx) {
+      const template = state.templates.find(t => t.id === state.editingTemplateId);
+      if (!template) return;
+
+      template.phases[pIdx].roles.splice(rIdx, 1);
+      saveState('templates');
+      renderTemplateEditor();
+      renderDashboard();
+    }
+
+    // 新規フェーズ追加
+    function addPhaseToTemplate() {
+      const template = state.templates.find(t => t.id === state.editingTemplateId);
+      if (!template) return;
+
+      template.phases.push({
+        id: 'p-' + Date.now(),
+        name: '新規フェーズ',
+        startWeek: 1,
+        endWeek: 2,
+        roles: [{ role: 'NPO_Dir', hours: 10 }]
+      });
+
+      saveState('templates');
+      renderTemplateEditor();
+      renderDashboard();
+    }
+
+    // フェーズ削除
+    function deletePhase(pIdx) {
+      const template = state.templates.find(t => t.id === state.editingTemplateId);
+      if (!template) return;
+
+      template.phases.splice(pIdx, 1);
+      saveState('templates');
+      renderTemplateEditor();
+      renderDashboard();
+    }
+
+    // 通期工数の値変更
+    function updateOngoingField(oIdx, field, val) {
+      const template = state.templates.find(t => t.id === state.editingTemplateId);
+      if (!template) return;
+
+      if (field === 'hours') {
+        template.ongoing[oIdx][field] = parseFloat(val) || 0;
+      } else {
+        template.ongoing[oIdx][field] = val;
+      }
+
+      saveState('templates');
+      renderDashboard();
+    }
+
+    // 通期工数の新規追加
+    function addOngoingToTemplate() {
+      const template = state.templates.find(t => t.id === state.editingTemplateId);
+      if (!template) return;
+
+      template.ongoing.push({
+        id: 'o-' + Date.now(),
+        role: 'NPO_Dir',
+        hours: 2
+      });
+
+      saveState('templates');
+      renderTemplateEditor();
+      renderDashboard();
+    }
+
+    // 通期工数の削除
+    function deleteOngoing(oIdx) {
+      const template = state.templates.find(t => t.id === state.editingTemplateId);
+      if (!template) return;
+
+      template.ongoing.splice(oIdx, 1);
+      saveState('templates');
+      renderTemplateEditor();
+      renderDashboard();
+    }
+
+    // 新しいテンプレートを追加
+    function createNewTemplate() {
+      const newId = 'tmpl-' + Date.now();
+      const newTemplate = {
+        id: newId,
+        name: '新規サイト種別',
+        basePages: 20,
+        phases: [
+          { id: 'new-p1', name: 'ヒアリング・企画', startWeek: 1, endWeek: 2, roles: [{ role: 'NPO_Dir', hours: 10 }] }
+        ],
+        ongoing: []
+      };
+
+      state.templates.push(newTemplate);
+      saveState('templates');
+      state.editingTemplateId = newId;
+
+      showToast('サイト種別を追加しました。');
+      renderTemplateSidebar();
+      renderTemplateEditor();
+      refreshTemplateSelects();
+    }
+
+    // テンプレートの削除
+    function deleteTemplate(id) {
+      if (state.templates.length <= 1) {
+        alert('少なくとも1つ以上のテンプレートが必要です。削除できません。');
+        return;
+      }
+      if (confirm('このサイト種別テンプレートを削除しますか？紐づく案件の自動計算が動作しなくなる恐れがあります。')) {
+        state.templates = state.templates.filter(t => t.id !== id);
+        saveState('templates');
+        state.editingTemplateId = state.templates[0].id;
+        showToast('テンプレートを削除しました。');
+        renderTemplateSidebar();
+        renderTemplateEditor();
+        refreshTemplateSelects();
+        renderDashboard();
+      }
+    }
+
+    // デフォルトへの完全リセット
+    function resetTemplatesToDefault() {
+      if (confirm('すべてのサイト配分テンプレートを初期プリセット値に戻しますか？（自身で行った変更は破棄されます）')) {
+        state.templates = JSON.parse(JSON.stringify(DEFAULT_TEMPLATES));
+        saveState('templates');
+        state.editingTemplateId = state.templates[0].id;
+        showToast('テンプレート設定をリセットしました。');
+        renderTemplateSidebar();
+        renderTemplateEditor();
+        refreshTemplateSelects();
+        renderDashboard();
+      }
+    }
+
+
+    // =========================================================================
+    // 9. UIレンダリング: 上限工数設定
+    // =========================================================================
+    
+    // フォームに値を格納
+    function fillLimitsForm() {
+      Object.keys(ROLES).forEach(roleKey => {
+        const input = document.getElementById(`limit-${roleKey}`);
+        if (input) {
+          input.value = state.limits[roleKey] || 0;
+        }
+      });
+    }
+
+    // 保存処理
+    function saveRoleLimits(e) {
+      e.preventDefault();
+      
+      Object.keys(ROLES).forEach(roleKey => {
+        const input = document.getElementById(`limit-${roleKey}`);
+        if (input) {
+          state.limits[roleKey] = parseInt(input.value) || 0;
+        }
+      });
+
+      saveState('limits');
+      showToast('職種別の週次上限工数を保存しました。');
+      renderDashboard(); // 反映
+    }
+
+    // 上限初期化
+    function resetLimitsToDefault() {
+      if (confirm('すべての上限工数を初期設定（合計時間数）に戻しますか？')) {
+        state.limits = { ...DEFAULT_LIMITS };
+        saveState('limits');
+        fillLimitsForm();
+        showToast('上限設定をリセットしました。');
+        renderDashboard();
+      }
+    }
+
+
+    // =========================================================================
+    // 10. 共通UI操作 (トースト表示・タブ切り替え)
+    // =========================================================================
+    
+    // タブ切り替え
+    function switchTab(tabId) {
+      state.activeTab = tabId;
+
+      // ビュー非表示処理
+      ['dashboard', 'projects', 'templates', 'limits'].forEach(id => {
+        const view = document.getElementById(`view-${id}`);
+        const tabBtn = document.getElementById(`tab-${id}`);
+        
+        if (id === tabId) {
+          view.classList.remove('hidden');
+          tabBtn.className = 'px-3 py-1.5 rounded-md text-sm font-medium transition-all duration-150 bg-white text-brand-900 shadow';
+        } else {
+          view.classList.add('hidden');
+          tabBtn.className = 'px-3 py-1.5 rounded-md text-sm font-medium transition-all duration-150 text-white hover:bg-white/10';
+        }
+      });
+
+      // 各画面特有のリフレッシュ
+      if (tabId === 'dashboard') {
+        renderDashboard();
+      } else if (tabId === 'projects') {
+        renderProjectsList();
+        updateEstimatedWeeks();
+      } else if (tabId === 'templates') {
+        renderTemplateSidebar();
+        renderTemplateEditor();
+      } else if (tabId === 'limits') {
+        fillLimitsForm();
+      }
+    }
+
+    // トースト通知
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      const text = document.getElementById('toast-message');
+      text.innerText = message;
+      
+      toast.classList.remove('opacity-0', 'translate-y-10', 'pointer-events-none');
+      toast.classList.add('opacity-100', 'translate-y-0');
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-10', 'pointer-events-none');
+        toast.classList.remove('opacity-100', 'translate-y-0');
+      }, 3000);
+    }
+
+
+    // アプリ起動
+    window.onload = function() {
+      initApp();
+    };
+  </script>
+</body>
+</html>
